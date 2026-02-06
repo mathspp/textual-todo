@@ -3,8 +3,8 @@ from __future__ import annotations
 import json
 
 from textual.app import App, ComposeResult
-from textual.containers import Vertical
-from textual.widgets import Footer
+from textual.containers import Vertical, Horizontal
+from textual.widgets import Footer, Select
 
 from .editabletext import EditableText
 from .todoitem import TodoItem
@@ -24,9 +24,24 @@ class TODOApp(App[None]):
 
     _todo_container: Vertical
     """Container for all the TODO items that are due."""
+    
+    _priority_filter: Select
+    """Select widget to filter TODO items by priority."""
+    
+    _current_filter: str = "All"
+    """Current priority filter value."""
 
     def compose(self) -> ComposeResult:
+        self._priority_filter = Select(
+            ["All", "Low", "Medium", "High"],
+            value="All",
+            id="priority-filter"
+        )
         self._todo_container = Vertical(id="todo-container")
+        yield Horizontal(
+            self._priority_filter,
+            classes="filter-bar"
+        )
         yield self._todo_container
         yield Footer()
 
@@ -35,7 +50,8 @@ class TODOApp(App[None]):
         new_todo = TodoItem()
         await self._todo_container.mount(new_todo)
         new_todo.scroll_visible()
-        new_todo.set_status_message("Add description and due date.")
+        new_todo.set_status_message("Set priority, add description and due date.")
+        self._apply_filter()  # 应用当前过滤规则
         self._save_to_file()
 
     async def on_todo_item_done(self, event: TodoItem.Done) -> None:
@@ -94,7 +110,11 @@ class TODOApp(App[None]):
             data = []
 
         for item in data:
-            new_todo = TodoItem(item["description"], item["date"])
+            new_todo = TodoItem(
+                item["description"], 
+                item["date"],
+                item.get("priority", "Medium")
+            )
             await self._todo_container.mount(new_todo)
             new_todo.update_style()
             new_todo.reset_status()
@@ -107,6 +127,7 @@ class TODOApp(App[None]):
             {
                 "description": str(todo._description._label.renderable),
                 "date": str(todo._date_picker._label.renderable),
+                "priority": todo._priority_value
             }
             for todo in self._todo_container.query(TodoItem)
         ]
@@ -116,6 +137,34 @@ class TODOApp(App[None]):
 
     def on_editable_text_display(self, event: EditableText.Display) -> None:
         self._save_to_file()
+    
+    def on_select_changed(self, event: Select.Changed) -> None:
+        """Handle priority filter changes."""
+        self._current_filter = event.value
+        self._apply_filter()
+    
+    def on_static_click(self, event: Static.Click) -> None:
+        """Save when priority is changed."""
+        if hasattr(event.target, "classes") and "todoitem--priority" in event.target.classes:
+            self._save_to_file()
+    
+    def on_select_changed(self, event: Select.Changed) -> None:
+        """Handle priority filter changes."""
+        if event.target.id == "priority-filter":
+            self._current_filter = event.value
+            self._apply_filter()
+        else:
+            # 处理任务优先级变化
+            self._save_to_file()
+            self._apply_filter()  # 应用当前过滤规则
+    
+    def _apply_filter(self) -> None:
+        """Apply the current priority filter to the TODO items."""
+        for todo in self._todo_container.query(TodoItem):
+            if self._current_filter == "All" or todo._priority_value == self._current_filter:
+                todo.display = True
+            else:
+                todo.display = False
 
 
 app = TODOApp()
