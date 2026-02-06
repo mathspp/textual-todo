@@ -1,14 +1,49 @@
 from __future__ import annotations
 
 import datetime as dt
+from enum import Enum
 
 from textual.app import ComposeResult
 from textual.containers import Horizontal
 from textual.message import Message
-from textual.widgets import Button, Input, Label, Static, Switch
+from textual.widgets import Button, Input, Label, Select, Static, Switch
 
 from .datepicker import DatePicker
 from .editabletext import EditableText
+
+
+class Priority(Enum):
+    """Priority levels for TODO items."""
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
+
+    @property
+    def label(self) -> str:
+        """Return the display label for the priority."""
+        return {
+            Priority.LOW: "Low",
+            Priority.MEDIUM: "Medium",
+            Priority.HIGH: "High",
+        }[self]
+
+    @property
+    def display_text(self) -> str:
+        """Return the text representation for display."""
+        return {
+            Priority.LOW: "[LOW]",
+            Priority.MEDIUM: "[MED]",
+            Priority.HIGH: "[HIGH]",
+        }[self]
+
+    @property
+    def color_class(self) -> str:
+        """Return the CSS class for styling."""
+        return {
+            Priority.LOW: "priority-low",
+            Priority.MEDIUM: "priority-medium",
+            Priority.HIGH: "priority-high",
+        }[self]
 
 
 class TodoItem(Static):
@@ -101,6 +136,38 @@ class TodoItem(Static):
     TodoItem.todoitem--due-in-time {
         border: heavy $accent;
     }
+
+    /* Priority styling. */
+    .priority-label {
+        width: auto;
+        min-width: 6;
+        height: 100%;
+        content-align-vertical: middle;
+        padding-right: 1;
+    }
+
+    .priority-low {
+        color: $success;
+    }
+
+    .priority-medium {
+        color: $warning;
+    }
+
+    .priority-high {
+        color: $error;
+    }
+
+    .todoitem--priority-select {
+        width: 12;
+        box-sizing: content-box;
+    }
+
+    .todoitem--priority-select SelectCurrent {
+        border: tall $primary;
+        padding: 0 1;
+        height: 100%;
+    }
     """
 
     class DueDateChanged(Message):
@@ -131,6 +198,17 @@ class TodoItem(Static):
             self.todo_item = todo_item
             super().__init__()
 
+    class PriorityChanged(Message):
+        """Posted when the priority changes."""
+
+        todo_item: TodoItem
+        priority: Priority
+
+        def __init__(self, todo_item: TodoItem, priority: Priority) -> None:
+            self.todo_item = todo_item
+            self.priority = priority
+            super().__init__()
+
     _show_more: Button
     """Sub widget to toggle the extra details about the TODO item."""
     _done: Switch
@@ -155,21 +233,29 @@ class TodoItem(Static):
     """The initial description to initialise the instance with."""
     _initial_date: str = ""
     """Date string to initialise the instance with."""
+    _initial_priority: Priority
+    """The initial priority to initialise the instance with."""
 
-    def __init__(self, description: str = "", date: str = "", *args, **kwargs) -> None:
+    def __init__(self, description: str = "", date: str = "", priority: Priority = Priority.MEDIUM, *args, **kwargs) -> None:
         self._initial_description = description
         self._initial_date = date
+        self._initial_priority = priority
         super().__init__(*args, **kwargs)
 
     def compose(self) -> ComposeResult:
         self._show_more = Button("v", classes="todoitem--show-more")
         self._done = Switch(classes="todoitem--done")
+        self._priority_label = Label(
+            self._initial_priority.display_text,
+            classes=f"priority-label {self._initial_priority.color_class}"
+        )
         self._description = EditableText(
             self._initial_description, classes="todoitem--description"
         )
         self._top_row = Horizontal(
             self._show_more,
             self._done,
+            self._priority_label,
             self._description,
             classes="todoitem--top-row",
         )
@@ -178,11 +264,17 @@ class TodoItem(Static):
         self._date_picker = DatePicker(
             self._initial_date, classes="todoitem--datepicker"
         )
+        self._priority_select = Select(
+            [(p.label, p) for p in Priority],
+            value=self._initial_priority,
+            classes="todoitem--priority-select"
+        )
         self._status = Label("", classes="todoitem--status")
         self._bot_row = Horizontal(
             self._status,
             self._due_date_label,
             self._date_picker,
+            self._priority_select,
             classes="todoitem--bot-row",
         )
 
@@ -302,6 +394,17 @@ class TodoItem(Static):
         event.stop()
         self.post_message(self.Done(self))
 
+    def on_select_changed(self, event: Select.Changed) -> None:
+        """Handle priority selection change."""
+        event.stop()
+        priority = event.value
+        if isinstance(priority, Priority):
+            self._priority_label.renderable = priority.display_text
+            self._priority_label.remove_class("priority-low", "priority-medium", "priority-high")
+            self._priority_label.add_class(priority.color_class)
+            self.set_status_message("Priority updated.", 1)
+            self.post_message(self.PriorityChanged(self, priority))
+
     def update_style(self) -> None:
         """Update the class associated with the TODO item."""
         date = self._cached_date
@@ -318,3 +421,11 @@ class TodoItem(Static):
             self.add_class("todoitem--due-today")
         else:
             self.add_class("todoitem--due-in-time")
+
+    @property
+    def priority(self) -> Priority:
+        """Return the current priority of the TODO item."""
+        value = self._priority_select.value
+        if isinstance(value, Priority):
+            return value
+        return Priority.MEDIUM
