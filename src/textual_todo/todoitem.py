@@ -22,6 +22,29 @@ class TodoItem(Static):
         padding: 0 1;
     }
 
+    .todoitem--priority {
+        width: 10;
+        height: 3;
+        content-align: center middle;
+        border-radius: 4;
+        margin: 0 1;
+    }
+
+    .todoitem--priority-high {
+        background: $error;
+        color: $text;
+    }
+
+    .todoitem--priority-medium {
+        background: $warning;
+        color: $text;
+    }
+
+    .todoitem--priority-low {
+        background: $success;
+        color: $text;
+    }
+
     /* Make sure the top row can be as tall as needed. */
     .todoitem--top-row {
         height: auto;
@@ -147,29 +170,47 @@ class TodoItem(Static):
     """Sub widget to select due date."""
     _bot_row: Horizontal
     """The bottom row of the widget."""
+    _priority: Static
+    """Sub widget showing the priority of the TODO item."""
+    _priority_select: Select
+    """Sub widget to select the priority of the TODO item."""
 
     _cached_date: None | dt.date = None
     """The date in cache."""
+    _priority_value: str = "Medium"
+    """The priority value of the TODO item."""
 
     _initial_description: str = ""
     """The initial description to initialise the instance with."""
     _initial_date: str = ""
     """Date string to initialise the instance with."""
+    _initial_priority: str = ""
+    """Priority string to initialise the instance with."""
 
-    def __init__(self, description: str = "", date: str = "", *args, **kwargs) -> None:
+    def __init__(self, description: str = "", date: str = "", priority: str = "Medium", *args, **kwargs) -> None:
         self._initial_description = description
         self._initial_date = date
+        self._initial_priority = priority
         super().__init__(*args, **kwargs)
 
     def compose(self) -> ComposeResult:
         self._show_more = Button("v", classes="todoitem--show-more")
         self._done = Switch(classes="todoitem--done")
+        self._priority = Static("Medium", classes="todoitem--priority todoitem--priority-medium")
+        self._priority_select = Select(
+            ["Low", "Medium", "High"],
+            value="Medium",
+            classes="todoitem--priority-select"
+        )
+        self._priority_select.display = False
         self._description = EditableText(
             self._initial_description, classes="todoitem--description"
         )
         self._top_row = Horizontal(
             self._show_more,
             self._done,
+            self._priority,
+            self._priority_select,
             self._description,
             classes="todoitem--top-row",
         )
@@ -190,6 +231,8 @@ class TodoItem(Static):
         yield self._bot_row
 
     def on_mount(self) -> None:
+        if self._initial_priority:
+            self.set_priority(self._initial_priority)
         if not self._initial_description:
             self._description.switch_to_editing_mode()
             self.query(Input).first().focus()
@@ -197,6 +240,10 @@ class TodoItem(Static):
             self._date_picker.switch_to_editing_mode()
             if self._initial_description:
                 self.query(Input).last().focus()
+        # 新增任务时显示优先级选择控件
+        if not self._initial_description and not self._initial_date:
+            self._priority.display = False
+            self._priority_select.display = True
 
     @property
     def due_date(self) -> dt.date | None:
@@ -301,6 +348,33 @@ class TodoItem(Static):
         """Emit event saying the TODO item was completed."""
         event.stop()
         self.post_message(self.Done(self))
+
+    def on_click(self, event: Static.Click) -> None:
+        """Toggle priority edit mode when clicking on the priority label."""
+        if event.target == self._priority:
+            self._priority.display = False
+            self._priority_select.display = True
+            self._priority_select.focus()
+    
+    def on_select_changed(self, event: Select.Changed) -> None:
+        """Update priority when select changes."""
+        if event.target == self._priority_select:
+            self.set_priority(event.value)
+            self._priority.display = True
+            self._priority_select.display = False
+            self.set_status_message(f"Priority updated to {event.value}.", 1)
+
+    def set_priority(self, priority: str) -> None:
+        """Set the priority of the TODO item."""
+        self._priority_value = priority
+        self._priority.renderable = priority
+        self._priority_select.value = priority
+        self._priority.remove_class(
+            "todoitem--priority-high",
+            "todoitem--priority-medium",
+            "todoitem--priority-low",
+        )
+        self._priority.add_class(f"todoitem--priority-{priority.lower()}")
 
     def update_style(self) -> None:
         """Update the class associated with the TODO item."""
